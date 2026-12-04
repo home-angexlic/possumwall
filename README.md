@@ -27,16 +27,14 @@ Run `make` and `sudo make install`. Only a C compiler is required to build; Chaf
 
 ## Optional app colors
 
-Install Pywal from the AUR (`yay -S python-pywal`), then apply a wallpaper once in possumwall. To connect **only colors** for Kitty and Waybar/Rofi user configs, run:
-
-```sh
-possumwall setup colors
-```
+Install Pywal from the AUR (`yay -S python-pywal`), then apply a wallpaper in possumwall. On the first successful apply, possumwall connects **only colors** for Kitty, Waybar, and Rofi automatically. No separate setup command is needed.
 
 This adds one marked import to each supported app config. It does not change fonts, layout, spacing, shortcuts, or other settings. If you have no Waybar or Rofi user config, setup creates a small color-only file. New Kitty/Rofi windows read the colors; possumwall asks Waybar to reload after applying a wallpaper. To undo the imports at any time:
 
 ```sh
 possumwall setup remove
 ```
+
+To keep Pywal installed but stop automatic colors, launch the picker with `OPOSSUMWM_PYWAL=0 possumwall`. Otherwise, a later wallpaper change enables colors again.
 
 Arch's package removal hook runs the same cleanup for users who enabled it when `pacman -R possumwall` removes the package. Existing app settings are preserved. Package installation never edits your home directory. If you use a custom `XDG_CONFIG_HOME`, run `possumwall setup remove` before uninstalling because the package hook only discovers standard `~/.config` accounts.
