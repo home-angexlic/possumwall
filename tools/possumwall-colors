@@ -52,10 +52,27 @@ def setup():
     required = [cache / 'colors-kitty.conf', cache / 'colors-rofi.rasi', cache / 'colors-waybar.css']
     if any(not path.is_file() for path in required):
         raise FileNotFoundError('Apply one wallpaper in possumwall with Pywal installed before running setup')
-    special = json.loads((home / '.cache/wal/colors.json').read_text())['special']
+    palette = json.loads((home / '.cache/wal/colors.json').read_text())
+    special = palette['special']
     background, foreground = special['background'], special['foreground']
-    if any(not re.fullmatch(r'#[0-9a-fA-F]{6}', color) for color in (background, foreground)):
+    accent = palette['colors']['color4']
+    module = palette['colors']['color0']
+    muted = palette['colors']['color8']
+    urgent = palette['colors']['color1']
+    if any(not re.fullmatch(r'#[0-9a-fA-F]{6}', color)
+           for color in (background, foreground, accent, module, muted, urgent)):
         raise ValueError('Pywal returned invalid Waybar colors')
+    def lightness(color):
+        channels = [int(color[pos:pos + 2], 16) / 255 for pos in (1, 3, 5)]
+        linear = [value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+                  for value in channels]
+        return sum(value * weight for value, weight in zip(linear, (0.2126, 0.7152, 0.0722)))
+    accent_text = max((background, foreground), key=lambda color:
+                      (max(lightness(color), lightness(accent)) + 0.05) /
+                      (min(lightness(color), lightness(accent)) + 0.05))
+    urgent_text = max((background, foreground), key=lambda color:
+                      (max(lightness(color), lightness(urgent)) + 0.05) /
+                      (min(lightness(color), lightness(urgent)) + 0.05))
     kitty_import = f'include {cache / "colors-kitty.conf"}'
     waybar_import = f'@import url("{cache / "colors-waybar.css"}");'
     rofi_import = f'@import "{base / "possumwall/rofi-colors.rasi"}"'
@@ -68,7 +85,18 @@ def setup():
     waybar_line = f'@import url("{cache / "colors-waybar.css"}");'
     old_waybar_line = f'@import url("{base / "possumwall/waybar-colors.css"}"); /* possumwall managed colors */'
     old_waybar_rule = 'window#waybar { background-color: @background; color: @foreground; }'
-    waybar_rule = f'window#waybar {{ background-color: {background}; color: {foreground}; }} /* possumwall managed colors */'
+    marker = ' /* possumwall managed colors */'
+    waybar_rule = '\n'.join((
+        f'window#waybar {{ background-color: {background}; color: {foreground}; border-color: {accent}; }}{marker}',
+        f'window#waybar label {{ color: {foreground}; }}{marker}',
+        f'#workspaces button {{ background-color: {module}; color: {foreground}; border-color: {muted}; }}{marker}',
+        f'#workspaces button.active, #workspaces button.focused, #workspaces button.visible {{ background-color: {accent}; color: {accent_text}; border-color: {accent}; }}{marker}',
+        f'#workspaces button.urgent {{ background-color: {urgent}; color: {urgent_text}; border-color: {urgent}; }}{marker}',
+        f'#clock, #pulseaudio, #network, #battery, #tray, #cpu, #memory, #temperature, #backlight, #idle_inhibitor, #language, #mode, #window, #custom-applications, #custom-menu {{ background-color: {module}; color: {foreground}; border-color: {muted}; }}{marker}',
+        f'tooltip, menu {{ background-color: {background}; color: {foreground}; border-color: {accent}; }}{marker}',
+        f'tooltip label, menuitem {{ color: {foreground}; }}{marker}',
+        f'menuitem:hover {{ background-color: {accent}; color: {accent_text}; }}{marker}',
+    ))
     rofi_line = rofi_import
     edit(kitty, kitty_import, (kitty_import,), at_end=True)
     for _, style in waybar_styles:
