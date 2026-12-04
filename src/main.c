@@ -34,20 +34,63 @@ static void scan(void) {
 }
 static int matches(size_t i) {return !*filter || strcasestr(files[i],filter)!=NULL;}
 static size_t next_match(size_t from,int step) {if(!count)return 0;for(size_t n=0;n<count;n++){from=(from+count+step)%count;if(matches(from))return from;}return selected;}
+static int kitty_terminal(void) {
+ const char *term=getenv("TERM");
+ return getenv("KITTY_WINDOW_ID")!=NULL || (term && strstr(term,"kitty"));
+}
 static void preview(const char *path,int width,int height,int x) {
  if(width<12||height<4)return;
- int pipefd[2];if(pipe(pipefd))return;pid_t pid=fork();if(pid==0){dup2(pipefd[1],1);int null=open("/dev/null",O_WRONLY);if(null>=0){dup2(null,2);close(null);}close(pipefd[0]);close(pipefd[1]);char size[32];snprintf(size,sizeof(size),"%dx%d",width,height);execlp("chafa","chafa","--format=symbols","--size",size,path,(char*)NULL);_exit(127);}close(pipefd[1]);printf("\033[5;%dH",x);int row=5;
- char buffer[4096];ssize_t n;while(row<=height+4 && (n=read(pipefd[0],buffer,sizeof(buffer)))>0)for(ssize_t i=0;i<n;i++){if(buffer[i]=='\n'){row++;if(row>height+4)break;printf("\033[%d;%dH",row,x);}else putchar(buffer[i]);}close(pipefd[0]);int result;waitpid(pid,&result,0);if(!WIFEXITED(result)||WEXITSTATUS(result))printf("\033[5;%dHInstall chafa for previews.",x);
+ int kitty=kitty_terminal();
+ int pipefd[2];if(pipe(pipefd))return;
+ pid_t pid=fork();
+ if(pid==0){
+  dup2(pipefd[1],STDOUT_FILENO);
+  int null=open("/dev/null",O_WRONLY);
+  if(null>=0){dup2(null,STDERR_FILENO);close(null);}
+  close(pipefd[0]);close(pipefd[1]);
+  char size[32];snprintf(size,sizeof(size),"%dx%d",width,height);
+  if(kitty)execlp("chafa","chafa","--format=kitty","--size",size,path,(char*)NULL);
+  execlp("chafa","chafa","--format=symbols","--symbols=block","--colors=full","--size",size,path,(char*)NULL);
+  _exit(127);
+ }
+ close(pipefd[1]);printf("\033[6;%dH",x);
+ char buffer[4096];ssize_t n;int row=6;
+ while((n=read(pipefd[0],buffer,sizeof(buffer)))>0){
+  for(ssize_t i=0;i<n;i++){
+   if(buffer[i]=='\n' && !kitty){row++;if(row>height+5)continue;printf("\033[%d;%dH",row,x);}
+   else if(kitty || row<=height+5)putchar(buffer[i]);
+  }
+ }
+ close(pipefd[0]);int result;waitpid(pid,&result,0);
+ if(!WIFEXITED(result)||WEXITSTATUS(result))printf("\033[6;%dHInstall chafa for previews.",x);
 }
 static void draw(void) {
- struct winsize ws={0};ioctl(1,TIOCGWINSZ,&ws);int rows=ws.ws_row?ws.ws_row:24,cols=ws.ws_col?ws.ws_col:80;
- printf("\033[H\033[2Jpossumwall  |  %s\n",directory);
- printf("j/k: browse   /: search   r: random   Enter: apply   q: quit\n");
- printf("Search: %s\n",filter);
- int left=cols/3;if(left>38)left=38;if(left<18)left=18;
- for(int row=0;row<rows-6;row++){size_t i=(selected>=(size_t)(rows-6)?selected-(size_t)(rows-7):0)+(size_t)row;printf("\033[%d;1H",row+5);if(i<count&&matches(i))printf("%c %-*.*s",i==selected?'>':' ',left-3,left-3,files[i]);}
- if(count&&matches(selected)){char *path=path_for(files[selected]);printf("\033[4;%dH%s",left+2,files[selected]);fflush(stdout);preview(path,cols-left-3,rows-7,left+2);free(path);}
- printf("\033[%d;1H%s\033[K",rows,status);fflush(stdout);
+ struct winsize ws={0};ioctl(1,TIOCGWINSZ,&ws);
+ int rows=ws.ws_row?ws.ws_row:24,cols=ws.ws_col?ws.ws_col:80;
+ int left=cols/3;if(left>40)left=40;if(left<22)left=22;
+ printf("\033[H\033[2J\033[1;1H\033[1m POSSUMWALL \033[0m  %s",directory);
+ printf("\033[2;1H\033[2m Browse wallpapers  •  Enter applies image and colors\033[0m");
+ printf("\033[4;1H\033[1m  WALLPAPERS\033[0m");
+ printf("\033[4;%dH\033[1m PREVIEW\033[0m",left+3);
+ for(int row=4;row<rows-2;row++)printf("\033[%d;%dH\033[2m│\033[0m",row,left);
+ size_t start=selected>=(size_t)(rows-7)?selected-(size_t)(rows-8):0;
+ for(int row=0;row<rows-8;row++){
+  size_t i=start+(size_t)row;
+  if(i>=count)break;
+  printf("\033[%d;2H",row+6);
+  if(i==selected)printf("\033[7m %-*.*s \033[0m",left-4,left-4,files[i]);
+  else printf(" %-*.*s ",left-4,left-4,files[i]);
+ }
+ if(!count)printf("\033[6;2HNo images in this folder");
+ if(count&&matches(selected)){
+  char *path=path_for(files[selected]);
+  printf("\033[5;%dH\033[2m%.*s\033[0m",left+3,cols-left-5,files[selected]);
+  fflush(stdout);preview(path,cols-left-5,rows-9,left+3);free(path);
+ }
+ printf("\033[%d;1H\033[2m────────────────────────────────────────────────────────────\033[0m",rows-2);
+ printf("\033[%d;2Hj/k move   / search   r random   Enter apply   q quit",rows-1);
+ printf("\033[%d;2HSearch: %s  %s\033[K",rows,filter,status);
+ fflush(stdout);
 }
 static void apply(void) {if(!count || !matches(selected))return;char *path=path_for(files[selected]);restore();pid_t pid=fork();if(pid==0){execlp("opossumwm-wallpaper","opossumwm-wallpaper",path,(char*)NULL);_exit(127);}int result;waitpid(pid,&result,0);fprintf(stderr,"possumwall: %s\n",WIFEXITED(result)&&WEXITSTATUS(result)==0?"wallpaper applied":"apply failed; install opossumwm-wallpaper, swaybg and python-pywal");free(path);}
 int main(int argc,char **argv) {
