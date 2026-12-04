@@ -1,2 +1,24 @@
 # possumwall
-TUI wallpaper changer for opossumWM
+
+A small C terminal wallpaper picker for opossumWM. Browse images, see a terminal preview with Chafa, search by filename, and press Enter to apply the selected wallpaper and Pywal palette.
+
+## Install on Arch Linux
+
+Install opossumWM 0.7.0-36 or later, then:
+
+```sh
+sudo pacman -S --needed base-devel chafa swaybg python-pywal
+git clone https://github.com/home-angexlic/possumwall.git
+cd possumwall/packaging/arch
+makepkg -si
+```
+
+## Use
+
+Inside opossumWM, run `possumwall ~/Pictures/Wallpapers`. Use **j/k** or arrow keys to browse, **/** to search, **Enter** to apply, and **q** to quit. Chafa renders previews in any terminal that supports ANSI colors. Without Chafa, browsing still works. Applying runs `opossumwm-wallpaper`, which uses Swaybg and Pywal.
+
+This first release applies one image to all monitors. Per-monitor assignment and Kitty graphics previews are planned; the current preview uses Chafa's color symbols for broad terminal compatibility. Walt itself requires Hyprland and is not used.
+
+## Build from source
+
+Run `make` and `sudo make install`. Only a C compiler is required to build; Chafa and the wallpaper command run as separate processes.
