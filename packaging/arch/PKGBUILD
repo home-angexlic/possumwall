@@ -1,6 +1,6 @@
 pkgname=possumwall
 pkgver=0.3.0
-pkgrel=7
+pkgrel=8
 pkgdesc='Terminal wallpaper picker for opossumWM'
 arch=('x86_64')
 url='https://github.com/home-angexlic/possumwall'
@@ -10,6 +10,6 @@ depends=('glibc' 'python' 'chafa' 'swaybg' 'opossumwm')
 install=possumwall.install
 makedepends=('gcc' 'make')
 source=("$pkgname-$pkgver.tar.gz")
-sha256sums=('ddfce5ed0c8c572573aaaefa42f28b95dcc10afe29b55134ae1b37b48c559b67')
+sha256sums=('4ec64aa120c9352847ddca5ffa9936a7060ac42de8fc67b5deefb375021f34d5')
 build() { make -C "$srcdir/$pkgname-$pkgver"; }
 package() { make -C "$srcdir/$pkgname-$pkgver" DESTDIR="$pkgdir" PREFIX=/usr install; install -Dm644 "$srcdir/$pkgname-$pkgver/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"; }

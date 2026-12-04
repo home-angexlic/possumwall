@@ -29,7 +29,7 @@ Run `make` and `sudo make install`. Only a C compiler is required to build; Chaf
 
 Install Pywal from the AUR (`yay -S python-pywal`), then apply a wallpaper in possumwall. On the first successful apply, possumwall connects **only colors** for Kitty, Waybar, and Rofi automatically. No separate setup command is needed.
 
-This adds one marked import to each supported app config. It does not change fonts, layout, spacing, shortcuts, or other settings. If you have no Waybar or Rofi user config, setup creates a small color-only file. New Kitty/Rofi windows read the colors; possumwall asks Waybar to reload after applying a wallpaper. Existing Kitty windows keep their current colors until reopened. To undo the imports at any time:
+This adds one marked import to each supported app config. It does not change fonts, layout, spacing, shortcuts, or other settings. If you have no Waybar or Rofi user config, setup creates a small color-only file. New Kitty/Rofi windows read the colors; possumwall writes Pywal hex colors to the active Waybar style variants and asks Waybar to reload after applying a wallpaper. Existing Kitty windows keep their current colors until reopened. To undo the imports at any time:
 
 ```sh
 possumwall setup remove

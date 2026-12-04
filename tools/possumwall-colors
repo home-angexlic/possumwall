@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """Opt-in color imports, with exact removal of managed lines."""
 import os
+import json
 from pathlib import Path
 import pwd
+import re
 import shutil
 import signal
 import subprocess
 import sys
 
-MARK = '# possumwall managed colors'
+MARK = 'possumwall managed colors'
 
 
 def paths():
@@ -42,11 +44,18 @@ def setup():
     kitty = base / 'kitty/kitty.conf'
     waybar = base / 'waybar/style.css'
     rofi = base / 'rofi/config.rasi'
+    waybar_styles = [('waybar', waybar)] + [
+        (f'waybar_{theme}', base / 'waybar' / f'style-{theme}.css')
+        for theme in ('dark', 'light') if (base / 'waybar' / f'style-{theme}.css').exists()]
     original_presence = {name: path.exists() for name, path in
-                         (('kitty', kitty), ('waybar', waybar), ('rofi', rofi))}
+                         [('kitty', kitty), *waybar_styles, ('rofi', rofi)]}
     required = [cache / 'colors-kitty.conf', cache / 'colors-rofi.rasi', cache / 'colors-waybar.css']
     if any(not path.is_file() for path in required):
         raise FileNotFoundError('Apply one wallpaper in possumwall with Pywal installed before running setup')
+    special = json.loads((home / '.cache/wal/colors.json').read_text())['special']
+    background, foreground = special['background'], special['foreground']
+    if any(not re.fullmatch(r'#[0-9a-fA-F]{6}', color) for color in (background, foreground)):
+        raise ValueError('Pywal returned invalid Waybar colors')
     kitty_import = f'include {cache / "colors-kitty.conf"}'
     waybar_import = f'@import url("{cache / "colors-waybar.css"}");'
     rofi_import = f'@import "{base / "possumwall/rofi-colors.rasi"}"'
@@ -57,14 +66,18 @@ def setup():
         'window { background-color: @background; }\n'
         'element, inputbar { text-color: @foreground; }\n')
     waybar_line = f'@import url("{cache / "colors-waybar.css"}");'
-    waybar_rule = 'window#waybar { background-color: @background; color: @foreground; }'
+    old_waybar_line = f'@import url("{base / "possumwall/waybar-colors.css"}"); /* possumwall managed colors */'
+    old_waybar_rule = 'window#waybar { background-color: @background; color: @foreground; }'
+    waybar_rule = f'window#waybar {{ background-color: {background}; color: {foreground}; }} /* possumwall managed colors */'
     rofi_line = rofi_import
     edit(kitty, kitty_import, (kitty_import,), at_end=True)
-    edit(waybar, waybar_line, (waybar_line,))
-    edit(waybar, waybar_rule, (waybar_rule,), at_end=True)
+    for _, style in waybar_styles:
+        edit(style, waybar_rule, (waybar_line, old_waybar_line, old_waybar_rule), at_end=True)
     edit(rofi, rofi_line, (rofi_line,), at_end=True)
-    if not state.exists():
-        state.write_text(''.join(f'{name}={int(exists)}\n' for name, exists in original_presence.items()))
+    prior = dict(line.strip().split('=', 1) for line in state.read_text().splitlines() if '=' in line) if state.exists() else {}
+    for name, exists in original_presence.items():
+        prior.setdefault(name, str(int(exists)))
+    state.write_text(''.join(f'{name}={exists}\n' for name, exists in prior.items()))
     print('Color imports enabled. Apply a wallpaper with possumwall; open new Kitty/Rofi windows and restart Waybar.')
 
 
@@ -79,9 +92,12 @@ def remove():
     waybar_rule = 'window#waybar { background-color: @background; color: @foreground; }'
     old_waybar_line = f'@import url("{base / "possumwall/waybar-colors.css"}"); /* possumwall managed colors */'
     rofi_line = f'@import "{base / "possumwall/rofi-colors.rasi"}"'
-    for name, path, managed in (('kitty', kitty, (legacy, '# possumwall Pywal colors')),
-                                ('waybar', base / 'waybar/style.css', (waybar_line, waybar_rule, old_waybar_line)),
-                                ('rofi', base / 'rofi/config.rasi', (rofi_line,))):
+    managed_files = [('kitty', kitty, (legacy, '# possumwall Pywal colors')),
+                     ('rofi', base / 'rofi/config.rasi', (rofi_line,))]
+    managed_files += [(name, base / 'waybar' / filename, (waybar_line, waybar_rule, old_waybar_line))
+                      for name, filename in (('waybar', 'style.css'), ('waybar_dark', 'style-dark.css'),
+                                             ('waybar_light', 'style-light.css'))]
+    for name, path, managed in managed_files:
         if path.exists():
             edit(path, None, managed)
             if originally_present.get(name) == '0' and not path.read_text().strip():
@@ -142,7 +158,7 @@ def main():
         else:
             print('Usage: possumwall setup [colors|remove]', file=sys.stderr)
             return 2
-    except (OSError, PermissionError) as error:
+    except (OSError, PermissionError, ValueError, KeyError) as error:
         print(f'possumwall: {error}', file=sys.stderr)
         return 1
     return 0
