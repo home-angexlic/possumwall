@@ -7,7 +7,7 @@ url='https://github.com/home-angexlic/possumwall'
 license=('MIT')
 options=('!debug')
 depends=('glibc' 'chafa' 'swaybg' 'opossumwm')
-makedepends=('gcc' 'make' 'git')
+makedepends=('gcc' 'make' 'git' 'python')
 source=("$pkgname::git+https://github.com/home-angexlic/possumwall.git#branch=main")
 sha256sums=('SKIP')
 check() { python "$srcdir/$pkgname/tests/test_preview.py"; }
