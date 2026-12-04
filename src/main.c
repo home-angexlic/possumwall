@@ -47,55 +47,97 @@ static int kitty_terminal(void) {
  const char *term=getenv("TERM");
  return getenv("KITTY_WINDOW_ID")!=NULL || (term && strstr(term,"kitty"));
 }
-static void preview(const char *path,int width,int height,int x) {
- if(width<12||height<4)return;
- int kitty=kitty_terminal();
- int pipefd[2];if(pipe(pipefd))return;
+static int preview_native_kitty(const char *path,int width,int height,int x) {
+ char place[80];
+ snprintf(place,sizeof(place),"%dx%d@%dx5",width,height,x-1);
+ for(int backend=0;backend<2;backend++){
+  pid_t pid=fork();
+  if(pid<0)return 0;
+  if(pid==0){
+   int null=open("/dev/null",O_WRONLY);
+   if(null>=0){dup2(null,STDERR_FILENO);close(null);}
+   if(backend==0){
+    execlp("kitten","kitten","icat","--stdin=no","--transfer-mode=stream",
+           "--place",place,"--align=center","--scale-up=no","--loop=0",path,(char*)NULL);
+   }else{
+    execlp("kitty","kitty","+kitten","icat","--stdin=no","--transfer-mode=stream",
+           "--place",place,"--align=center","--scale-up=no","--loop=0",path,(char*)NULL);
+   }
+   _exit(127);
+  }
+  int result=0;
+  if(waitpid(pid,&result,0)<0)return 0;
+  if(WIFEXITED(result)&&WEXITSTATUS(result)==0)return 1;
+ }
+ return 0;
+}
+static int preview_chafa(const char *path,int width,int height,int x,const char *format) {
+ int pipefd[2];if(pipe(pipefd))return 0;
  pid_t pid=fork();
- if(pid<0){close(pipefd[0]);close(pipefd[1]);return;}
+ if(pid<0){close(pipefd[0]);close(pipefd[1]);return 0;}
  if(pid==0){
-  dup2(pipefd[1],STDOUT_FILENO);
+  if(dup2(pipefd[1],STDOUT_FILENO)<0)_exit(127);
   int null=open("/dev/null",O_WRONLY);
   if(null>=0){dup2(null,STDERR_FILENO);close(null);}
   close(pipefd[0]);close(pipefd[1]);
-  char size[32];snprintf(size,sizeof(size),"%dx%d",width,height);
-  if(kitty){
-   struct winsize ws={0};
-   ioctl(STDIN_FILENO,TIOCGWINSZ,&ws);
-   int cols=ws.ws_col?ws.ws_col:80;
-   int rows=ws.ws_row?ws.ws_row:24;
-   int pixel_w=ws.ws_xpixel?ws.ws_xpixel:cols*10;
-   int pixel_h=ws.ws_ypixel?ws.ws_ypixel:rows*20;
-   char window[80],place[80];
-   snprintf(window,sizeof(window),"%d,%d,%d,%d",cols,rows,pixel_w,pixel_h);
-   snprintf(place,sizeof(place),"%dx%d@%dx5",width,height,x-1);
-   if(getenv("PATH")){
-    execlp("kitten","kitten","icat","--stdin=no","--transfer-mode=stream",
-           "--use-window-size",window,"--place",place,
-           "--align=center","--scale-up=no",path,(char*)NULL);
-    execlp("kitty","kitty","+kitten","icat","--stdin=no","--transfer-mode=stream",
-           "--use-window-size",window,"--place",place,
-           "--align=center","--scale-up=no",path,(char*)NULL);
-   }
+  char size[32];
+  snprintf(size,sizeof(size),"%dx%d",width,height);
+  if(!strcmp(format,"symbols")){
+   execlp("chafa","chafa","--format=symbols","--symbols=block,quad,half,braille",
+          "--colors=full","--size",size,"--view-size",size,"--animate=off",path,(char*)NULL);
+  }else if(!strcmp(format,"kitty")){
+   execlp("chafa","chafa","--format=kitty","--size",size,
+          "--view-size",size,"--animate=off",path,(char*)NULL);
+  }else{
+   execlp("chafa","chafa","--format=sixels","--size",size,
+          "--view-size",size,"--animate=off",path,(char*)NULL);
   }
-  if(kitty)execlp("chafa","chafa","--format=kitty","--size",size,
-                   "--view-size",size,"--scale=max","--margin-bottom=0",
-                   "--margin-right=0","--animate=off",path,(char*)NULL);
-  execlp("chafa","chafa","--format=symbols","--symbols=block,quad,half,braille",
-         "--colors=full","--size",size,"--view-size",size,"--scale=max",
-         "--margin-bottom=0","--margin-right=0","--animate=off",path,(char*)NULL);
   _exit(127);
  }
- close(pipefd[1]);printf("\033[6;%dH",x);
- char buffer[4096];ssize_t n;int row=6;
+ close(pipefd[1]);
+ printf("\033[6;%dH",x);
+ char buffer[4096];ssize_t n;
+ int row=6,is_symbols=!strcmp(format,"symbols");
  while((n=read(pipefd[0],buffer,sizeof(buffer)))>0){
   for(ssize_t i=0;i<n;i++){
-   if(buffer[i]=='\n' && !kitty){row++;if(row>height+5)continue;printf("\033[%d;%dH",row,x);}
-   else if(kitty || row<=height+5)putchar(buffer[i]);
+   if(is_symbols&&buffer[i]=='\n'){
+    if(++row>height+5)continue;
+    printf("\033[%d;%dH",row,x);
+   }else if(!is_symbols||row<=height+5)putchar(buffer[i]);
   }
  }
- close(pipefd[0]);int result;waitpid(pid,&result,0);
- if(!WIFEXITED(result)||WEXITSTATUS(result))printf("\033[6;%dHPreview unavailable: install kitty/kitten or chafa.",x);
+ close(pipefd[0]);
+ int result=0;
+ if(waitpid(pid,&result,0)<0)return 0;
+ return WIFEXITED(result)&&WEXITSTATUS(result)==0;
+}
+static void preview(const char *path,int width,int height,int x) {
+ if(width<12||height<4)return;
+ const char *term=getenv("TERM");
+ const char *program=getenv("TERM_PROGRAM");
+ int kitty=kitty_terminal();
+ int ghostty=(term&&strstr(term,"ghostty"))||
+            (program&&!strcasecmp(program,"ghostty"))||
+            getenv("GHOSTTY_RESOURCES_DIR")!=NULL;
+ int foot=term&&strstr(term,"foot");
+ int multiplexer=getenv("TMUX")!=NULL||getenv("STY")!=NULL;
+ if(kitty&&!multiplexer&&preview_native_kitty(path,width,height,x)){
+  snprintf(status,sizeof(status),"Preview: Kitty native image (full resolution)");
+  return;
+ }
+ if((kitty||ghostty)&&!multiplexer&&preview_chafa(path,width,height,x,"kitty")){
+  snprintf(status,sizeof(status),"Preview: Kitty graphics protocol");
+  return;
+ }
+ if(foot&&!multiplexer&&preview_chafa(path,width,height,x,"sixels")){
+  snprintf(status,sizeof(status),"Preview: SIXEL image graphics");
+  return;
+ }
+ if(preview_chafa(path,width,height,x,"symbols")){
+  snprintf(status,sizeof(status),"Preview: character art (limited detail; use Kitty or Ghostty)");
+  return;
+ }
+ snprintf(status,sizeof(status),"Preview unavailable: install chafa");
 }
 static void draw(void) {
  struct winsize ws={0};ioctl(1,TIOCGWINSZ,&ws);
