@@ -25,4 +25,18 @@ The menu uses the terminal alternate screen and clears Kitty graphics when you q
 
 Run `make` and `sudo make install`. Only a C compiler is required to build; Chafa and the wallpaper command run as separate processes.
 
-After a successful wallpaper change with Pywal colors available, possumwall adds one `include` line to your user `kitty.conf`. New Kitty windows then read the generated colors automatically. The line is added only once; remove it from `~/.config/kitty/kitty.conf` to opt out. Package installation itself does not edit your home directory.
+## Optional app colors
+
+Install Pywal from the AUR (`yay -S python-pywal`), then apply a wallpaper once in possumwall. To connect **only colors** for Kitty and Waybar/Rofi user configs, run:
+
+```sh
+possumwall setup colors
+```
+
+This adds one marked import to each supported app config. It does not change fonts, layout, spacing, shortcuts, or other settings. If you have no Waybar or Rofi user config, setup creates a small color-only file. New Kitty/Rofi windows read the colors; possumwall asks Waybar to reload after applying a wallpaper. To undo the imports at any time:
+
+```sh
+possumwall setup remove
+```
+
+Arch's package removal hook runs the same cleanup for users who enabled it when `pacman -R possumwall` removes the package. Existing app settings are preserved. Package installation never edits your home directory. If you use a custom `XDG_CONFIG_HOME`, run `possumwall setup remove` before uninstalling because the package hook only discovers standard `~/.config` accounts.
