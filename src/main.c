@@ -101,7 +101,32 @@ static void draw(void) {
  printf("\033[%d;2HSearch: %s  %s\033[K",rows,filter,status);
  fflush(stdout);
 }
-static void apply(void) {if(!count || !matches(selected))return;char *path=path_for(files[selected]);restore();pid_t pid=fork();if(pid==0){execlp("opossumwm-wallpaper","opossumwm-wallpaper",path,(char*)NULL);_exit(127);}int result;waitpid(pid,&result,0);fprintf(stderr,"possumwall: %s\n",WIFEXITED(result)&&WEXITSTATUS(result)==0?"wallpaper applied":"apply failed; run opossumwm-wallpaper IMAGE for the exact error");free(path);}
+static void configure_kitty(void) {
+ const char *home=getenv("HOME"), *base=getenv("XDG_CONFIG_HOME");
+ if(!home)return;
+ char colors[4096],dir[4096],config[8192],line[4300];
+ snprintf(colors,sizeof(colors),"%s/.cache/opossumwm/colors-kitty.conf",home);
+ if(access(colors,R_OK)!=0)return;
+ if(base&&*base)snprintf(dir,sizeof(dir),"%s/kitty",base);
+ else snprintf(dir,sizeof(dir),"%s/.config/kitty",home);
+ char parent[4096];snprintf(parent,sizeof(parent),"%s",dir);
+ char *slash=strrchr(parent,'/');if(!slash)return;*slash=0;
+ if(mkdir(parent,0700)&&errno!=EEXIST)return;
+ if(mkdir(dir,0700)&&errno!=EEXIST)return;
+ snprintf(config,sizeof(config),"%s/kitty.conf",dir);
+ snprintf(line,sizeof(line),"include %s\n",colors);
+ FILE *input=fopen(config,"r");int exists=0;
+ if(input){
+  char row[4300];while(fgets(row,sizeof(row),input))if(strcmp(row,line)==0){exists=1;break;}
+  fclose(input);
+ }
+ if(exists)return;
+ FILE *out=fopen(config,"a");if(!out)return;
+ fputs("\n# possumwall Pywal colors\n",out);fputs(line,out);
+ fclose(out);
+ fprintf(stderr,"possumwall: linked Kitty to Pywal colors in %s\n",config);
+}
+static void apply(void) {if(!count || !matches(selected))return;char *path=path_for(files[selected]);restore();pid_t pid=fork();if(pid==0){execlp("opossumwm-wallpaper","opossumwm-wallpaper",path,(char*)NULL);_exit(127);}int result;waitpid(pid,&result,0);if(WIFEXITED(result)&&WEXITSTATUS(result)==0)configure_kitty();fprintf(stderr,"possumwall: %s\n",WIFEXITED(result)&&WEXITSTATUS(result)==0?"wallpaper applied":"apply failed; run opossumwm-wallpaper IMAGE for the exact error");free(path);}
 int main(int argc,char **argv) {
  if(argc>2){fprintf(stderr,"Usage: possumwall [IMAGE_DIRECTORY]\n");return 2;}const char *home=getenv("HOME");if(argc==2)directory=strdup(argv[1]);else if(home){size_t n=strlen(home)+16;directory=malloc(n);snprintf(directory,n,"%s/Pictures",home);}else directory=strdup(".");scan();if(!isatty(0)||!isatty(1)){fprintf(stderr,"possumwall needs a terminal\n");return 2;}if(tcgetattr(0,&saved))return 1;struct termios raw=saved;raw.c_lflag&=~(ICANON|ECHO);raw.c_cc[VMIN]=1;raw.c_cc[VTIME]=0;tcsetattr(0,TCSAFLUSH,&raw);atexit(restore);signal(SIGINT,interrupted);signal(SIGTERM,interrupted);signal(SIGHUP,interrupted);screen_active=1;fputs("\033[?1049h\033[?25l",stdout);
  for(;;){draw();int ch=getchar();if(ch=='q'||ch==3)break;if(ch=='r'&&count){srand((unsigned)time(NULL));selected=(size_t)rand()%count;continue;}if(ch=='j'||ch=='\t')selected=next_match(selected,1);else if(ch=='k')selected=next_match(selected,-1);else if(ch==27){if(getchar()=='['){int arrow=getchar();if(arrow=='A')selected=next_match(selected,-1);if(arrow=='B')selected=next_match(selected,1);}}else if(ch=='/'){size_t len=0;filter[0]=0;for(;;){draw();int c=getchar();if(c=='\n'||c==27)break;if((c==127||c==8)&&len)filter[--len]=0;else if(c>=32&&c<127&&len<sizeof(filter)-1){filter[len++]=c;filter[len]=0;}}selected=next_match(count-1,1);}else if(ch=='\n'){apply();return 0;}}

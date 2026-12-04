@@ -24,3 +24,5 @@ The menu uses the terminal alternate screen and clears Kitty graphics when you q
 ## Build from source
 
 Run `make` and `sudo make install`. Only a C compiler is required to build; Chafa and the wallpaper command run as separate processes.
+
+After a successful wallpaper change with Pywal colors available, possumwall adds one `include` line to your user `kitty.conf`. New Kitty windows then read the generated colors automatically. The line is added only once; remove it from `~/.config/kitty/kitty.conf` to opt out. Package installation itself does not edit your home directory.
