@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-"""Check that the terminal preview passes its actual viewport to Chafa."""
+"""Verify Kitty previews use native high-resolution graphics and the image stays wallpaper-only."""
 from pathlib import Path
-import re
-
-source = (Path(__file__).resolve().parents[1] / 'src/main.c').read_text()
-assert '"--format=kitty"' in source
-assert '"--view-size",size' in source
-assert '"--scale=max"' in source
-assert '"--margin-bottom=0"' in source
-assert '"--margin-right=0"' in source
-assert '"--animate=off"' in source
-assert '"--symbols=block,quad,half,braille"' in source
-assert source.count('"--view-size",size') == 2, 'both image and text preview must use the true pane geometry'
-print('Chafa preview arguments use full pane resolution in both modes')
+src=(Path(__file__).resolve().parents[1] / "src/main.c").read_text()
+assert 'execlp("kitten","kitten","icat"' in src
+assert '"--transfer-mode=stream"' in src
+assert '"--use-window-size",window' in src
+assert '"--place",place' in src
+assert '"--scale-up=no"' in src
+assert 'ws.ws_xpixel' in src and 'ws.ws_ypixel' in src
+assert 'execlp("chafa","chafa","--format=symbols"' in src
+assert 'execlp("opossumwm-wallpaper"' in src
+assert 'possumwall-colors' not in src
+print("Kitty native image renderer and wallpaper-only apply path verified")

@@ -52,12 +52,33 @@ static void preview(const char *path,int width,int height,int x) {
  int kitty=kitty_terminal();
  int pipefd[2];if(pipe(pipefd))return;
  pid_t pid=fork();
+ if(pid<0){close(pipefd[0]);close(pipefd[1]);return;}
  if(pid==0){
   dup2(pipefd[1],STDOUT_FILENO);
   int null=open("/dev/null",O_WRONLY);
   if(null>=0){dup2(null,STDERR_FILENO);close(null);}
   close(pipefd[0]);close(pipefd[1]);
   char size[32];snprintf(size,sizeof(size),"%dx%d",width,height);
+  if(kitty){
+   struct winsize ws={0};
+   ioctl(STDIN_FILENO,TIOCGWINSZ,&ws);
+   int cols=ws.ws_col?ws.ws_col:80;
+   int rows=ws.ws_row?ws.ws_row:24;
+   int pixel_w=ws.ws_xpixel?ws.ws_xpixel:cols*10;
+   int pixel_h=ws.ws_ypixel?ws.ws_ypixel:rows*20;
+   char window[80],place[80];
+   snprintf(window,sizeof(window),"%d,%d,%d,%d",cols,rows,pixel_w,pixel_h);
+   snprintf(place,sizeof(place),"%dx%d@%dx5",width,height,x-1);
+   if(getenv("PATH")){
+    // The kitten renders full-resolution Kitty graphics instead of low-resolution cell art.
+    execlp("kitten","kitten","icat","--stdin=no","--transfer-mode=stream",
+           "--use-window-size",window,"--place",place,
+           "--align=center","--scale-up=no",path,(char*)NULL);
+    execlp("kitty","kitty","+kitten","icat","--stdin=no","--transfer-mode=stream",
+           "--use-window-size",window,"--place",place,
+           "--align=center","--scale-up=no",path,(char*)NULL);
+   }
+  }
   if(kitty)execlp("chafa","chafa","--format=kitty","--size",size,
                    "--view-size",size,"--scale=max","--margin-bottom=0",
                    "--margin-right=0","--animate=off",path,(char*)NULL);
@@ -66,16 +87,16 @@ static void preview(const char *path,int width,int height,int x) {
          "--margin-bottom=0","--margin-right=0","--animate=off",path,(char*)NULL);
   _exit(127);
  }
- close(pipefd[1]);printf("\033[6;%dH",x);
+ close(pipefd[1]);printf("\\033[6;%dH",x);
  char buffer[4096];ssize_t n;int row=6;
  while((n=read(pipefd[0],buffer,sizeof(buffer)))>0){
   for(ssize_t i=0;i<n;i++){
-   if(buffer[i]=='\n' && !kitty){row++;if(row>height+5)continue;printf("\033[%d;%dH",row,x);}
+   if(buffer[i]=='\\n' && !kitty){row++;if(row>height+5)continue;printf("\\033[%d;%dH",row,x);}
    else if(kitty || row<=height+5)putchar(buffer[i]);
   }
  }
  close(pipefd[0]);int result;waitpid(pid,&result,0);
- if(!WIFEXITED(result)||WEXITSTATUS(result))printf("\033[6;%dHInstall chafa for previews.",x);
+ if(!WIFEXITED(result)||WEXITSTATUS(result))printf("\\033[6;%dHPreview unavailable: install kitty/kitten or chafa.",x);
 }
 static void draw(void) {
  struct winsize ws={0};ioctl(1,TIOCGWINSZ,&ws);
