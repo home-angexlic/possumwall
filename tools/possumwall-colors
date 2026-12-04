@@ -17,13 +17,18 @@ def paths():
     return home, base
 
 
-def edit(path, add, remove=()):
+def edit(path, add, remove=(), at_end=False):
     path.parent.mkdir(parents=True, exist_ok=True)
     original = path.read_text() if path.exists() else ''
     lines = original.splitlines(keepends=True)
     lines = [line for line in lines if line.rstrip('\n') not in remove and MARK not in line]
     if add and add not in ''.join(lines):
-        lines.insert(0, add + '\n')
+        if at_end:
+            if lines and not lines[-1].endswith('\n'):
+                lines[-1] += '\n'
+            lines.append(add + '\n')
+        else:
+            lines.insert(0, add + '\n')
     result = ''.join(lines)
     if result != original:
         path.write_text(result)
@@ -51,14 +56,13 @@ def setup():
         f'@import "{cache / "colors-rofi.rasi"}"\n'
         'window { background-color: @background; }\n'
         'element, inputbar { text-color: @foreground; }\n')
-    (base / 'possumwall/waybar-colors.css').write_text(
-        f'@import url("{cache / "colors-waybar.css"}");\n'
-        'window#waybar { background-color: @background; color: @foreground; }\n')
-    waybar_line = f'@import url("{base / "possumwall/waybar-colors.css"}"); /* possumwall managed colors */'
+    waybar_line = f'@import url("{cache / "colors-waybar.css"}");'
+    waybar_rule = 'window#waybar { background-color: @background; color: @foreground; }'
     rofi_line = rofi_import
-    edit(kitty, kitty_import, (kitty_import,))
+    edit(kitty, kitty_import, (kitty_import,), at_end=True)
     edit(waybar, waybar_line, (waybar_line,))
-    edit(rofi, rofi_line, (rofi_line,))
+    edit(waybar, waybar_rule, (waybar_rule,), at_end=True)
+    edit(rofi, rofi_line, (rofi_line,), at_end=True)
     if not state.exists():
         state.write_text(''.join(f'{name}={int(exists)}\n' for name, exists in original_presence.items()))
     print('Color imports enabled. Apply a wallpaper with possumwall; open new Kitty/Rofi windows and restart Waybar.')
@@ -71,10 +75,12 @@ def remove():
     state = base / 'possumwall/colors-enabled'
     originally_present = dict(line.strip().split('=', 1) for line in state.read_text().splitlines() if '=' in line) if state.exists() else {}
     legacy = f'include {cache / "colors-kitty.conf"}'
-    waybar_line = f'@import url("{base / "possumwall/waybar-colors.css"}"); /* possumwall managed colors */'
+    waybar_line = f'@import url("{cache / "colors-waybar.css"}");'
+    waybar_rule = 'window#waybar { background-color: @background; color: @foreground; }'
+    old_waybar_line = f'@import url("{base / "possumwall/waybar-colors.css"}"); /* possumwall managed colors */'
     rofi_line = f'@import "{base / "possumwall/rofi-colors.rasi"}"'
     for name, path, managed in (('kitty', kitty, (legacy, '# possumwall Pywal colors')),
-                                ('waybar', base / 'waybar/style.css', (waybar_line,)),
+                                ('waybar', base / 'waybar/style.css', (waybar_line, waybar_rule, old_waybar_line)),
                                 ('rofi', base / 'rofi/config.rasi', (rofi_line,))):
         if path.exists():
             edit(path, None, managed)
@@ -116,9 +122,7 @@ def refresh():
 def automatic():
     if os.environ.get('OPOSSUMWM_PYWAL', '1') == '0' or not shutil.which('wal'):
         return
-    _, base = paths()
-    if not (base / 'possumwall/colors-enabled').is_file():
-        setup()
+    setup()
     refresh()
 
 
