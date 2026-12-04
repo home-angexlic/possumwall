@@ -7,7 +7,7 @@ A small C terminal wallpaper picker for opossumWM. Browse images, see a terminal
 Install opossumWM 0.7.0-36 or later, then:
 
 ```sh
-sudo pacman -S --needed base-devel chafa swaybg python-pywal
+sudo pacman -S --needed base-devel chafa swaybg
 git clone https://github.com/home-angexlic/possumwall.git
 cd possumwall/packaging/arch
 makepkg -si
@@ -15,7 +15,7 @@ makepkg -si
 
 ## Use
 
-Inside opossumWM, run `possumwall` to browse `~/Pictures`, or `possumwall ~/Pictures/Wallpapers` for another folder. Use **j/k** or arrow keys to browse, **/** to search, **r** to pick a random image, **Enter** to apply, and **q** to quit. The list and preview appear side by side. Chafa uses Kitty graphics for sharp image previews in Kitty. Other terminals receive a full-color block-symbol preview; text cells limit image detail. Without Chafa, browsing still works. Applying runs `opossumwm-wallpaper`, which uses Swaybg and Pywal.
+Inside opossumWM, run `possumwall` to browse `~/Pictures`, or `possumwall ~/Pictures/Wallpapers` for another folder. Use **j/k** or arrow keys to browse, **/** to search, **r** to pick a random image, **Enter** to apply, and **q** to quit. The list and preview appear side by side. Chafa uses Kitty graphics for sharp image previews in Kitty. Other terminals receive a full-color block-symbol preview; text cells limit image detail. Without Chafa, browsing still works. Applying runs `opossumwm-wallpaper`, which uses Swaybg. Pywal colors are optional; install `python-pywal` from the AUR if you want them.
 
 This version applies one image to all monitors. Per-monitor assignment and Kitty graphics previews are planned; the preview uses Kitty graphics when available and Chafa color symbols elsewhere. Walt itself requires Hyprland and is not used.
 
