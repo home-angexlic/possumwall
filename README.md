@@ -19,6 +19,8 @@ Inside opossumWM, run `possumwall` to browse `~/Pictures`, or `possumwall ~/Pict
 
 This version applies one image to all monitors. Per-monitor assignment and Kitty graphics previews are planned; the preview uses Kitty graphics when available and Chafa color symbols elsewhere. Walt itself requires Hyprland and is not used.
 
+The menu uses the terminal alternate screen and clears Kitty graphics when you quit or apply an image.
+
 ## Build from source
 
 Run `make` and `sudo make install`. Only a C compiler is required to build; Chafa and the wallpaper command run as separate processes.
