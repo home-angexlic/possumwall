@@ -1,6 +1,6 @@
 pkgname=possumwall
 pkgver=0.3.0
-pkgrel=14
+pkgrel=15
 pkgdesc='Terminal wallpaper picker for opossumWM'
 arch=('x86_64')
 url='https://github.com/home-angexlic/possumwall'
