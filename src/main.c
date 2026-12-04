@@ -58,8 +58,12 @@ static void preview(const char *path,int width,int height,int x) {
   if(null>=0){dup2(null,STDERR_FILENO);close(null);}
   close(pipefd[0]);close(pipefd[1]);
   char size[32];snprintf(size,sizeof(size),"%dx%d",width,height);
-  if(kitty)execlp("chafa","chafa","--format=kitty","--size",size,path,(char*)NULL);
-  execlp("chafa","chafa","--format=symbols","--symbols=block","--colors=full","--size",size,path,(char*)NULL);
+  if(kitty)execlp("chafa","chafa","--format=kitty","--size",size,
+                   "--view-size",size,"--scale=max","--margin-bottom=0",
+                   "--margin-right=0","--animate=off",path,(char*)NULL);
+  execlp("chafa","chafa","--format=symbols","--symbols=block,quad,half,braille",
+         "--colors=full","--size",size,"--view-size",size,"--scale=max",
+         "--margin-bottom=0","--margin-right=0","--animate=off",path,(char*)NULL);
   _exit(127);
  }
  close(pipefd[1]);printf("\033[6;%dH",x);

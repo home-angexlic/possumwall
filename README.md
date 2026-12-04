@@ -19,7 +19,7 @@ If already cloned, run `git pull --ff-only` from the repository root before rebu
 
 Inside opossumWM, run `possumwall` to browse `~/Pictures`, or `possumwall ~/Pictures/Wallpapers` for another folder. Use **j/k** or arrow keys to browse, **/** to search, **r** to pick a random image, **Enter** to apply, and **q** to quit.
 
-The list and preview appear side by side. Chafa uses Kitty graphics for sharp previews in Kitty; other terminals receive full-color block-symbol previews. Without Chafa, browsing still works. Applying runs `opossumwm-wallpaper`, which uses Swaybg to display the image on all monitors. The menu uses the alternate screen and clears Kitty graphics on exit.
+The list and preview appear side by side. Chafa renders high-quality pixel previews with the Kitty graphics protocol when running inside Kitty; other terminals use full-color block, quadrant, half-block, and Braille symbols. The preview uses the available terminal pane dimensions rather than Chafa's smaller fallback viewport. For the clearest previews, use Kitty and maximize the terminal window. Without Chafa, browsing still works. Applying runs `opossumwm-wallpaper`, which uses Swaybg to display the image on all monitors. The menu uses the alternate screen and clears Kitty graphics on exit.
 
 **No Pywal, palette generation, or changes to Kitty, Waybar, Rofi, or opossumWM config are performed.** Wallpaper choice and desktop appearance remain independent.
 
