@@ -1,196 +1,192 @@
 #!/usr/bin/env python3
-"""Opt-in color imports, with exact removal of managed lines."""
-import os
+"""Generate Pywal colors without changing application configuration."""
 import json
+import os
 from pathlib import Path
 import pwd
 import re
 import shutil
 import signal
+import time
 import subprocess
 import sys
 
 MARK = 'possumwall managed colors'
 
-
 def paths():
     home = Path.home()
-    base = Path(os.environ.get('XDG_CONFIG_HOME', home / '.config'))
-    return home, base
+    return home, Path(os.environ.get('XDG_CONFIG_HOME', home / '.config'))
 
-
-def edit(path, add, remove=(), at_end=False):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    original = path.read_text() if path.exists() else ''
-    lines = original.splitlines(keepends=True)
-    lines = [line for line in lines if line.rstrip('\n') not in remove and MARK not in line]
-    if add and add not in ''.join(lines):
-        if at_end:
-            if lines and not lines[-1].endswith('\n'):
-                lines[-1] += '\n'
-            lines.append(add + '\n')
-        else:
-            lines.insert(0, add + '\n')
+def clean_legacy(path, remove=()):
+    if not path.is_file() or path.is_symlink():
+        return
+    original = path.read_text()
+    lines = [line for line in original.splitlines(keepends=True)
+             if MARK not in line and line.strip() not in remove]
     result = ''.join(lines)
     if result != original:
         path.write_text(result)
-        print(('Updated ' if add else 'Restored ') + str(path))
+        print(f'Removed old possumwall edits from {path}')
 
+def legacy_cleanup(home, base):
+    cache = home / '.cache/opossumwm'
+    clean_legacy(base / 'kitty/kitty.conf',
+                 (f'include {cache / "colors-kitty.conf"}', '# possumwall Pywal colors'))
+    clean_legacy(base / 'rofi/config.rasi',
+                 (f'@import "{base / "possumwall/rofi-colors.rasi"}"',))
+    for name in ('style.css', 'style-dark.css', 'style-light.css'):
+        clean_legacy(base / 'waybar' / name,
+                     (f'@import url("{cache / "colors-waybar.css"}");',
+                      'window#waybar { background-color: @background; color: @foreground; }'))
+
+def palette_colors(home):
+    data = json.loads((home / '.cache/wal/colors.json').read_text())
+    values = {**data['special'], **data['colors']}
+    if not all(re.fullmatch(r'#[0-9a-fA-F]{6}', value) for value in values.values()):
+        raise ValueError('invalid Pywal palette')
+    return values
+
+def current_style(base):
+    # Waybar chooses these in this order when the GTK color scheme is known.
+    scheme = os.environ.get('GTK_THEME', '').lower()
+    preferred = ['style-light.css', 'style.css'] if 'light' in scheme else ['style-dark.css', 'style.css']
+    for name in preferred:
+        path = base / 'waybar' / name
+        if path.is_file():
+            return path
+    return None
+
+def waybar_css(source, colors):
+    background = colors['background']
+    foreground = colors['foreground']
+    accent = colors['color4']
+    alternate = colors['color2']
+    muted = colors['color8']
+    surface = colors['color0']
+    raised = colors['color8']
+    urgent = colors['color1']
+    if source:
+        css = source.read_text()
+        css = '\n'.join(line for line in css.splitlines() if MARK not in line) + '\n'
+        # Recolor custom CSS tokens while preserving every non-color property.
+        roles = {'background': background, 'surface': surface, 'raised': raised,
+                 'text': foreground, 'foreground': foreground, 'muted': muted,
+                 'green': alternate, 'purple': accent, 'accent': accent,
+                 'urgent': urgent, 'border': accent}
+        css = re.sub(r'(@define-color\s+([\w-]+)\s+)(#[0-9a-fA-F]{6,8})',
+                     lambda m: m.group(1) + roles.get(m.group(2).lower(), m.group(3)), css)
+        # Named tokens cover custom themes; only add overrides for other styles.
+        if '@define-color' in css:
+            return css
+        return css + '\n' + overrides(colors)
+    return overrides(colors)
+
+def overrides(c):
+    return f'''\nwindow#waybar {{ background-color: {c['background']}; color: {c['foreground']}; }}
+window#waybar label, window#waybar image {{ color: {c['foreground']}; }}
+#workspaces, #clock, #pulseaudio, #network, #battery, #tray, #cpu, #memory, #temperature, #backlight, #idle_inhibitor, #language, #mode, #window {{ background-color: {c['color0']}; color: {c['foreground']}; border-color: {c['color4']}; }}
+#workspaces button {{ color: {c['color8']}; border-color: {c['color4']}; }}
+#workspaces button.active, #workspaces button.focused {{ color: {c['color2']}; background-color: {c['color8']}; border-color: {c['color2']}; }}
+#workspaces button.urgent {{ color: {c['color1']}; border-color: {c['color1']}; }}
+tooltip, menu {{ background-color: {c['background']}; color: {c['foreground']}; border-color: {c['color4']}; }}
+'''
 
 def setup():
     home, base = paths()
-    cache = home / '.cache/opossumwm'
-    state = base / 'possumwall/colors-enabled'
-    kitty = base / 'kitty/kitty.conf'
-    waybar = base / 'waybar/style.css'
-    rofi = base / 'rofi/config.rasi'
-    waybar_styles = [('waybar', waybar)] + [
-        (f'waybar_{theme}', base / 'waybar' / f'style-{theme}.css')
-        for theme in ('dark', 'light') if (base / 'waybar' / f'style-{theme}.css').exists()]
-    original_presence = {name: path.exists() for name, path in
-                         [('kitty', kitty), *waybar_styles, ('rofi', rofi)]}
-    required = [cache / 'colors-kitty.conf', cache / 'colors-rofi.rasi', cache / 'colors-waybar.css']
-    if any(not path.is_file() for path in required):
-        raise FileNotFoundError('Apply one wallpaper in possumwall with Pywal installed before running setup')
-    palette = json.loads((home / '.cache/wal/colors.json').read_text())
-    special = palette['special']
-    background, foreground = special['background'], special['foreground']
-    accent = palette['colors']['color4']
-    module = palette['colors']['color0']
-    muted = palette['colors']['color8']
-    urgent = palette['colors']['color1']
-    if any(not re.fullmatch(r'#[0-9a-fA-F]{6}', color)
-           for color in (background, foreground, accent, module, muted, urgent)):
-        raise ValueError('Pywal returned invalid Waybar colors')
-    def lightness(color):
-        channels = [int(color[pos:pos + 2], 16) / 255 for pos in (1, 3, 5)]
-        linear = [value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
-                  for value in channels]
-        return sum(value * weight for value, weight in zip(linear, (0.2126, 0.7152, 0.0722)))
-    accent_text = max((background, foreground), key=lambda color:
-                      (max(lightness(color), lightness(accent)) + 0.05) /
-                      (min(lightness(color), lightness(accent)) + 0.05))
-    urgent_text = max((background, foreground), key=lambda color:
-                      (max(lightness(color), lightness(urgent)) + 0.05) /
-                      (min(lightness(color), lightness(urgent)) + 0.05))
-    kitty_import = f'include {cache / "colors-kitty.conf"}'
-    waybar_import = f'@import url("{cache / "colors-waybar.css"}");'
-    rofi_import = f'@import "{base / "possumwall/rofi-colors.rasi"}"'
-    # Set only colors. Existing layout, spacing, fonts and other rules stay intact.
+    colors = palette_colors(home)
+    legacy_cleanup(home, base)
+    cache = home / '.cache/possumwall'
+    cache.mkdir(parents=True, exist_ok=True)
+    style = current_style(base)
+    (cache / 'waybar.css').write_text(waybar_css(style, colors))
+    (cache / 'kitty.conf').write_text((home / '.cache/opossumwm/colors-kitty.conf').read_text())
+    (cache / 'rofi.rasi').write_text((home / '.cache/opossumwm/colors-rofi.rasi').read_text())
     (base / 'possumwall').mkdir(parents=True, exist_ok=True)
-    (base / 'possumwall/rofi-colors.rasi').write_text(
-        f'@import "{cache / "colors-rofi.rasi"}"\n'
-        'window { background-color: @background; }\n'
-        'element, inputbar { text-color: @foreground; }\n')
-    waybar_line = f'@import url("{cache / "colors-waybar.css"}");'
-    old_waybar_line = f'@import url("{base / "possumwall/waybar-colors.css"}"); /* possumwall managed colors */'
-    old_waybar_rule = 'window#waybar { background-color: @background; color: @foreground; }'
-    marker = ' /* possumwall managed colors */'
-    waybar_rule = '\n'.join((
-        f'window#waybar {{ background-color: {background}; color: {foreground}; border-color: {accent}; }}{marker}',
-        f'window#waybar label {{ color: {foreground}; }}{marker}',
-        f'#workspaces button {{ background-color: {module}; color: {foreground}; border-color: {muted}; }}{marker}',
-        f'#workspaces button.active, #workspaces button.focused, #workspaces button.visible {{ background-color: {accent}; color: {accent_text}; border-color: {accent}; }}{marker}',
-        f'#workspaces button.urgent {{ background-color: {urgent}; color: {urgent_text}; border-color: {urgent}; }}{marker}',
-        f'#clock, #pulseaudio, #network, #battery, #tray, #cpu, #memory, #temperature, #backlight, #idle_inhibitor, #language, #mode, #window, #custom-applications, #custom-menu {{ background-color: {module}; color: {foreground}; border-color: {muted}; }}{marker}',
-        f'tooltip, menu {{ background-color: {background}; color: {foreground}; border-color: {accent}; }}{marker}',
-        f'tooltip label, menuitem {{ color: {foreground}; }}{marker}',
-        f'menuitem:hover {{ background-color: {accent}; color: {accent_text}; }}{marker}',
-    ))
-    rofi_line = rofi_import
-    edit(kitty, kitty_import, (kitty_import,), at_end=True)
-    for _, style in waybar_styles:
-        edit(style, waybar_rule, (waybar_line, old_waybar_line, old_waybar_rule), at_end=True)
-    edit(rofi, rofi_line, (rofi_line,), at_end=True)
-    prior = dict(line.strip().split('=', 1) for line in state.read_text().splitlines() if '=' in line) if state.exists() else {}
-    for name, exists in original_presence.items():
-        prior.setdefault(name, str(int(exists)))
-    state.write_text(''.join(f'{name}={exists}\n' for name, exists in prior.items()))
-    print('Color imports enabled. Apply a wallpaper with possumwall; open new Kitty/Rofi windows and restart Waybar.')
-
+    (base / 'possumwall/colors-enabled').write_text('1\n')
+    print(f'Generated colors in {cache}; app configs preserved')
+    refresh(restart=True)
 
 def remove():
     home, base = paths()
-    cache = home / '.cache/opossumwm'
-    kitty = base / 'kitty/kitty.conf'
-    state = base / 'possumwall/colors-enabled'
-    originally_present = dict(line.strip().split('=', 1) for line in state.read_text().splitlines() if '=' in line) if state.exists() else {}
-    legacy = f'include {cache / "colors-kitty.conf"}'
-    waybar_line = f'@import url("{cache / "colors-waybar.css"}");'
-    waybar_rule = 'window#waybar { background-color: @background; color: @foreground; }'
-    old_waybar_line = f'@import url("{base / "possumwall/waybar-colors.css"}"); /* possumwall managed colors */'
-    rofi_line = f'@import "{base / "possumwall/rofi-colors.rasi"}"'
-    managed_files = [('kitty', kitty, (legacy, '# possumwall Pywal colors')),
-                     ('rofi', base / 'rofi/config.rasi', (rofi_line,))]
-    managed_files += [(name, base / 'waybar' / filename, (waybar_line, waybar_rule, old_waybar_line))
-                      for name, filename in (('waybar', 'style.css'), ('waybar_dark', 'style-dark.css'),
-                                             ('waybar_light', 'style-light.css'))]
-    for name, path, managed in managed_files:
-        if path.exists():
-            edit(path, None, managed)
-            if originally_present.get(name) == '0' and not path.read_text().strip():
-                path.unlink()
-    for path in (base / 'possumwall/colors-enabled', base / 'possumwall/rofi-colors.rasi', base / 'possumwall/waybar-colors.css'):
-        path.unlink(missing_ok=True)
-    print('Restored app color configuration; restart Waybar and open new app windows.')
-
+    legacy_cleanup(home, base)
+    (base / 'possumwall/colors-enabled').unlink(missing_ok=True)
+    for name in ('waybar.css', 'kitty.conf', 'rofi.rasi'):
+        (home / '.cache/possumwall' / name).unlink(missing_ok=True)
+    (home / '.cache/opossumwm/pywal.toml').unlink(missing_ok=True)
+    print('Removed generated colors and old possumwall config edits')
+    refresh(restart=True)
 
 def remove_all():
     if os.geteuid() != 0:
         raise PermissionError('--remove-all requires root')
     for user in pwd.getpwall():
-        if user.pw_uid < 1000 or not Path(user.pw_dir).is_dir():
-            continue
-        state = Path(user.pw_dir) / '.config/possumwall/colors-enabled'
-        legacy = Path(user.pw_dir) / '.config/kitty/kitty.conf'
-        prior_setup = legacy.is_file() and not legacy.is_symlink() and '# possumwall Pywal colors' in legacy.read_text()
-        if (not state.is_file() or state.is_symlink()) and not prior_setup:
-            continue
-        subprocess.run(['/usr/bin/runuser', '-u', user.pw_name, '--', '/usr/bin/possumwall-colors', 'remove'], check=False)
+        if user.pw_uid >= 1000 and Path(user.pw_dir, '.config/possumwall/colors-enabled').is_file():
+            subprocess.run(['/usr/bin/runuser', '-u', user.pw_name, '--', '/usr/bin/possumwall-colors', 'remove'], check=False)
 
-
-def refresh():
-    _, base = paths()
-    if not (base / 'possumwall/colors-enabled').is_file():
-        return
+def refresh(restart=False):
+    home, base = paths()
+    generated = home / '.cache/possumwall/waybar.css'
+    enabled = (base / 'possumwall/colors-enabled').is_file() and generated.is_file()
+    targets = []
     for entry in Path('/proc').iterdir():
         if not entry.name.isdigit():
             continue
         try:
-            if (entry / 'comm').read_text().strip() == 'waybar' and entry.stat().st_uid == os.getuid():
-                os.kill(int(entry.name), signal.SIGUSR2)
-        except (OSError, PermissionError):
+            if (entry / 'comm').read_text().strip() != 'waybar' or entry.stat().st_uid != os.getuid():
+                continue
+            args = [arg.decode() for arg in (entry / 'cmdline').read_bytes().split(b'\0') if arg]
+            if args:
+                targets.append((int(entry.name), args))
+        except (OSError, UnicodeDecodeError):
             continue
-
+    if not restart:
+        for pid, _ in targets:
+            os.kill(pid, signal.SIGUSR2)
+        return
+    if not os.environ.get('WAYLAND_DISPLAY'):
+        return
+    for pid, args in targets:
+        # Preserve Waybar's config and all user arguments, replacing only -s.
+        cleaned = []
+        skip = False
+        for arg in args:
+            if skip:
+                skip = False
+                continue
+            if arg in ('-s', '--style'):
+                skip = True
+            elif not arg.startswith('--style='):
+                cleaned.append(arg)
+        if enabled:
+            cleaned += ['-s', str(generated)]
+        try:
+            os.kill(pid, signal.SIGTERM)
+            for _ in range(20):
+                if not Path('/proc', str(pid)).exists():
+                    break
+                time.sleep(0.05)
+            subprocess.Popen(cleaned, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+        except OSError as error:
+            print(f'Could not restart Waybar: {error}', file=sys.stderr)
 
 def automatic():
-    if os.environ.get('OPOSSUMWM_PYWAL', '1') == '0' or not shutil.which('wal'):
-        return
-    setup()
-    refresh()
-
+    if os.environ.get('OPOSSUMWM_PYWAL', '1') != '0' and shutil.which('wal'):
+        setup()
 
 def main():
     command = sys.argv[1] if len(sys.argv) == 2 else ''
     try:
-        if command in ('colors', 'enable'):
-            setup()
-        elif command in ('remove', 'disable'):
-            remove()
-        elif command == '--remove-all':
-            remove_all()
-        elif command == 'refresh':
-            refresh()
-        elif command == 'auto':
-            automatic()
-        else:
-            print('Usage: possumwall setup [colors|remove]', file=sys.stderr)
-            return 2
+        if command in ('colors', 'enable', 'auto'): automatic() if command == 'auto' else setup()
+        elif command in ('remove', 'disable'): remove()
+        elif command == '--remove-all': remove_all()
+        elif command == 'refresh': refresh()
+        else: return 2
     except (OSError, PermissionError, ValueError, KeyError) as error:
         print(f'possumwall: {error}', file=sys.stderr)
         return 1
     return 0
-
 
 if __name__ == '__main__':
     raise SystemExit(main())

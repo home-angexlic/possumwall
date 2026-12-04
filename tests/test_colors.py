@@ -19,21 +19,24 @@ with tempfile.TemporaryDirectory() as directory:
         (cache / name).write_text('palette\n')
     (config / 'waybar').mkdir(parents=True)
     style = config / 'waybar/style.css'
-    style.write_text('window#waybar { padding: 5px; background: #222222; }\n')
+    original = ('@define-color background #1B1028;\n@define-color green #9BE564;\n'
+                '@define-color purple #A86BFF;\n#clock { color: @green; border: 1px solid @purple; padding: 5px; }\n')
+    style.write_text(original + 'window#waybar { background-color: #111111; } /* possumwall managed colors */\n')
     environment = {**os.environ, 'HOME': directory, 'XDG_CONFIG_HOME': str(config)}
-    for _ in range(2):
-        subprocess.run([helper, 'colors'], env=environment, check=True, stdout=subprocess.DEVNULL)
-    css = style.read_text()
-    assert 'padding: 5px' in css
-    assert css.count('possumwall managed colors') == 9
-    assert '#workspaces button.active' in css
-    assert '#clock, #pulseaudio' in css
-    assert 'tooltip, menu' in css
-    assert 'border-color: #044080' in css
+    subprocess.run([helper, 'colors'], env=environment, check=True, stdout=subprocess.DEVNULL)
+    generated = home / '.cache/possumwall/waybar.css'
+    css = generated.read_text()
+    assert style.read_text() == original
+    assert '@define-color background #111111;' in css
+    assert '@define-color green #024080;' in css
+    assert '@define-color purple #044080;' in css
+    assert 'padding: 5px' in css and 'border: 1px solid @purple' in css
     palette['special']['background'] = '#333333'
     (home / '.cache/wal/colors.json').write_text(json.dumps(palette))
     subprocess.run([helper, 'colors'], env=environment, check=True, stdout=subprocess.DEVNULL)
-    assert '#333333' in style.read_text() and '#111111' not in style.read_text()
+    assert '#333333' in generated.read_text()
+    assert style.read_text() == original
     subprocess.run([helper, 'remove'], env=environment, check=True, stdout=subprocess.DEVNULL)
-    assert style.read_text() == 'window#waybar { padding: 5px; background: #222222; }\n'
-print('color setup, update, and removal passed')
+    assert style.read_text() == original
+    assert not generated.exists()
+print('palette generation, update, and cleanup passed')
