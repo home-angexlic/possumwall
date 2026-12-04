@@ -15,9 +15,9 @@ makepkg -si
 
 ## Use
 
-Inside opossumWM, run `possumwall ~/Pictures/Wallpapers`. Use **j/k** or arrow keys to browse, **/** to search, **Enter** to apply, and **q** to quit. Chafa renders previews in any terminal that supports ANSI colors. Without Chafa, browsing still works. Applying runs `opossumwm-wallpaper`, which uses Swaybg and Pywal.
+Inside opossumWM, run `possumwall` to browse `~/Pictures`, or `possumwall ~/Pictures/Wallpapers` for another folder. Use **j/k** or arrow keys to browse, **/** to search, **r** to pick a random image, **Enter** to apply, and **q** to quit. The list and preview appear side by side. Chafa renders previews in any terminal that supports ANSI colors. Without Chafa, browsing still works. Applying runs `opossumwm-wallpaper`, which uses Swaybg and Pywal.
 
-This first release applies one image to all monitors. Per-monitor assignment and Kitty graphics previews are planned; the current preview uses Chafa's color symbols for broad terminal compatibility. Walt itself requires Hyprland and is not used.
+This version applies one image to all monitors. Per-monitor assignment and Kitty graphics previews are planned; the current preview uses Chafa's color symbols for broad terminal compatibility. Walt itself requires Hyprland and is not used.
 
 ## Build from source
 
