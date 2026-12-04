@@ -1,7 +1,0 @@
-pre_remove() {
-  # Remove only color imports recorded by a user's opt-in setup. The helper
-  # switches to that user before touching their configuration files.
-  if [[ -x /usr/bin/possumwall-colors ]]; then
-    /usr/bin/possumwall-colors --remove-all || true
-  fi
-}
